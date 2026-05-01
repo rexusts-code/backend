@@ -27,12 +27,16 @@ use Illuminate\Support\Facades\Route;
 
 // Auth
 Route::post('/register', [AuthController::class, 'register']);
+Route::post('/verify-registration', [AuthController::class, 'verifyRegistration']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/google', [AuthController::class, 'google']);
 Route::post('/google-register', [AuthController::class, 'googleRegister']);
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+Route::post('/verify-reset-code', [AuthController::class, 'verifyResetCode']);
 Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 Route::get('/verify-email', [AuthController::class, 'verifyEmail']);
+Route::post('/resend-verification', [AuthController::class, 'resendVerification']);
+Route::post('/resend-reset-code', [AuthController::class, 'forgotPassword']); // Reuse forgotPassword for resending reset code
 
 // Public
 Route::get('/settings', [SettingController::class, 'index']);
@@ -46,7 +50,6 @@ Route::get('/barbers/{barberId}/reviews', [BarberController::class, 'reviews']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
-    Route::post('/resend-verification', [AuthController::class, 'resendVerification']);
 
     // Profile
     Route::put('/me', [UserController::class, 'updateMe']);
@@ -58,6 +61,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/barber/dashboard', [DashboardController::class, 'barber'])->middleware('role:barber,admin');
 
     // Bookings
+    Route::get('/bookings/occupied-slots', [BookingController::class, 'occupiedSlots']);
     Route::get('/bookings', [BookingController::class, 'index']);
     Route::post('/bookings', [BookingController::class, 'store']);
     Route::get('/bookings/{id}', [BookingController::class, 'show']);
@@ -66,6 +70,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
     Route::patch('/bookings/{id}/status/{status}', [BookingController::class, 'updateStatus'])->middleware('role:admin,barber');
     Route::get('/history', [BookingController::class, 'history']);
+
 
     // Payments
     Route::get('/payments', [PaymentController::class, 'index']);
@@ -159,7 +164,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/settings', [AdminSettingController::class, 'index']);
         Route::post('/settings/batch', [AdminSettingController::class, 'batch']);
-        Route::put('/settings/{key}', [AdminSettingController::class, 'upsert']);
+        Route::match(['post', 'put'], '/settings/{key}', [AdminSettingController::class, 'upsert']);
 
         Route::get('/vouchers', [AdminVoucherController::class, 'index']);
         Route::post('/vouchers', [AdminVoucherController::class, 'store']);

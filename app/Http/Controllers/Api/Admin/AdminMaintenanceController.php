@@ -61,7 +61,9 @@ class AdminMaintenanceController extends Controller
 
         DB::transaction(function () use ($map, $type) {
             foreach ($map[$type] as $table) {
-                DB::table($table)->truncate();
+                // Use raw statement for CASCADE support (standard in most DBs like PostgreSQL)
+                // This ensures related data is also cleared or the truncate doesn't fail due to FKs
+                DB::statement("TRUNCATE TABLE $table CASCADE");
             }
         });
 

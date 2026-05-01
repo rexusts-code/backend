@@ -41,7 +41,11 @@ class AdminVoucherController extends Controller
      */
     public function show(string $id)
     {
-        return Voucher::findOrFail($id);
+        $voucher = Voucher::find($id);
+        if (!$voucher) {
+            return response()->json(['message' => 'Voucher tidak ditemukan.'], 404);
+        }
+        return $voucher;
     }
 
     /**
@@ -49,7 +53,10 @@ class AdminVoucherController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        $voucher = Voucher::findOrFail($id);
+        $voucher = Voucher::find($id);
+        if (!$voucher) {
+            return response()->json(['message' => 'Voucher tidak ditemukan.'], 404);
+        }
         $data = $request->validate([
             'code' => ['sometimes', 'string', 'max:64'],
             'discount_type' => ['sometimes', 'in:percentage,fixed'],
@@ -71,7 +78,11 @@ class AdminVoucherController extends Controller
      */
     public function destroy(string $id)
     {
-        Voucher::findOrFail($id)->delete();
+        $voucher = Voucher::find($id);
+        if (!$voucher) {
+            return response()->json(['message' => 'Voucher tidak ditemukan.'], 404);
+        }
+        $voucher->delete();
 
         return response()->json(['message' => 'Berhasil dihapus']);
     }

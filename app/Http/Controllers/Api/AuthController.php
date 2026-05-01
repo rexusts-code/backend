@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use App\Models\OtpCode;
+use App\Mail\OtpMail;
+use Illuminate\Support\Facades\Mail;
 
 class AuthController extends Controller
 {
@@ -27,11 +30,59 @@ class AuthController extends Controller
             'phone' => $data['phone'] ?? null,
             'role' => 'user',
             'password' => $data['password'],
+            'is_active' => false, // Nonaktif sampai verifikasi
         ]);
+
+        // Generate 6 digit code
+        $code = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        OtpCode::create([
+            'email' => $user->email,
+            'code' => $code,
+            'type' => 'register',
+            'expires_at' => now()->addMinutes(10),
+        ]);
+
+        Mail::to($user->email)->send(new OtpMail($code, 'register'));
+
+        return response()->json([
+            'message' => 'Registrasi berhasil. Silakan cek email Anda untuk kode verifikasi.',
+            'email' => $user->email,
+        ]);
+    }
+
+    public function verifyRegistration(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'code' => ['required', 'string', 'size:6'],
+        ]);
+
+        $otp = OtpCode::where('email', $data['email'])
+            ->where('code', $data['code'])
+            ->where('type', 'register')
+            ->where('expires_at', '>', now())
+            ->first();
+
+        if (! $otp) {
+            return response()->json(['message' => 'Kode verifikasi tidak valid atau sudah kadaluarsa.'], 422);
+        }
+
+        $user = User::where('email', $data['email'])->first();
+        if (! $user) {
+            return response()->json(['message' => 'User tidak ditemukan.'], 404);
+        }
+
+        $user->forceFill([
+            'email_verified_at' => now(),
+            'is_active' => true,
+        ])->save();
+
+        $otp->delete();
 
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
+            'message' => 'Email berhasil diverifikasi.',
             'token' => $token,
             'user' => $user,
         ]);
@@ -50,6 +101,13 @@ class AuthController extends Controller
         }
         if (! $user->is_active) {
             return response()->json(['message' => 'Akun diblokir.'], 403);
+        }
+        if (! $user->email_verified_at) {
+            return response()->json([
+                'message' => 'Email belum diverifikasi. Silakan cek email Anda.',
+                'code' => 'NEED_VERIFY',
+                'email' => $user->email
+            ], 403);
         }
 
         $token = $user->createToken('api')->plainTextToken;
@@ -151,49 +209,108 @@ class AuthController extends Controller
     public function forgotPassword(Request $request)
     {
         $data = $request->validate(['email' => ['required', 'email']]);
-        $status = Password::sendResetLink(['email' => $data['email']]);
+        $user = User::where('email', $data['email'])->first();
+        
+        if (! $user) {
+            return response()->json(['message' => 'Email tidak terdaftar.'], 404);
+        }
+
+        // Generate 6 digit code
+        $code = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        OtpCode::updateOrCreate(
+            ['email' => $user->email, 'type' => 'reset'],
+            ['code' => $code, 'expires_at' => now()->addMinutes(10)]
+        );
+
+        Mail::to($user->email)->send(new OtpMail($code, 'reset'));
 
         return response()->json([
-            'message' => __($status),
-        ], $status === Password::RESET_LINK_SENT ? 200 : 422);
+            'message' => 'Kode reset password telah dikirim ke email Anda.',
+        ]);
+    }
+
+    public function verifyResetCode(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'code' => ['required', 'string', 'size:6'],
+        ]);
+
+        $otp = OtpCode::where('email', $data['email'])
+            ->where('code', $data['code'])
+            ->where('type', 'reset')
+            ->where('expires_at', '>', now())
+            ->first();
+
+        if (! $otp) {
+            return response()->json(['message' => 'Kode tidak valid atau sudah kadaluarsa.'], 422);
+        }
+
+        // Return a temporary token for resetting
+        $tempToken = Str::random(64);
+        $otp->update(['code' => $tempToken]); // Reuse column to store temp token
+
+        return response()->json([
+            'message' => 'Kode valid. Silakan atur ulang password Anda.',
+            'token' => $tempToken,
+        ]);
     }
 
     public function resetPassword(Request $request)
     {
         $data = $request->validate([
-            'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'string', 'min:6'],
+            'token' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
         ]);
 
-        $status = Password::reset(
-            ['email' => $data['email'], 'password' => $data['password'], 'password_confirmation' => $data['password'], 'token' => $data['token']],
-            function (User $user, string $password) {
-                $user->forceFill(['password' => $password])->save();
-            }
-        );
+        $otp = OtpCode::where('email', $data['email'])
+            ->where('code', $data['token'])
+            ->where('type', 'reset')
+            ->first();
 
-        return response()->json(['message' => __($status)], $status === Password::PASSWORD_RESET ? 200 : 422);
+        if (! $otp) {
+            return response()->json(['message' => 'Sesi reset tidak valid.'], 422);
+        }
+
+        $user = User::where('email', $data['email'])->first();
+        if ($user) {
+            if (Hash::check($data['password'], $user->password)) {
+                return response()->json(['message' => 'Password baru tidak boleh sama dengan password lama.'], 422);
+            }
+
+            $user->forceFill(['password' => $data['password']])->save();
+            $otp->delete();
+            return response()->json(['message' => 'Password berhasil diubah.']);
+        }
+
+        return response()->json(['message' => 'Gagal mengubah password.'], 422);
     }
 
     public function resendVerification(Request $request)
     {
-        $user = $request->user();
-        if (! $user) {
-            return response()->json(['message' => 'Tidak terotentikasi.'], 401);
-        }
-
-        $token = Str::random(64);
-        DB::table('email_verification_tokens')->insert([
-            'email' => $user->email,
-            'token' => $token,
-            'expires_at' => now()->addHours(24),
-            'created_at' => now(),
-            'updated_at' => now(),
+        $data = $request->validate([
+            'email' => ['required', 'email'],
         ]);
 
-        // Mail is configured as log by default. Frontend can call verify-email?token=...&email=...
-        return response()->json(['message' => 'Token verifikasi berhasil dibuat', 'token' => $token]);
+        $user = User::where('email', $data['email'])->first();
+        if (! $user) {
+            return response()->json(['message' => 'Email tidak terdaftar.'], 404);
+        }
+
+        if ($user->email_verified_at) {
+            return response()->json(['message' => 'Email sudah diverifikasi.'], 422);
+        }
+
+        $code = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        OtpCode::updateOrCreate(
+            ['email' => $user->email, 'type' => 'register'],
+            ['code' => $code, 'expires_at' => now()->addMinutes(10)]
+        );
+
+        Mail::to($user->email)->send(new OtpMail($code, 'register'));
+
+        return response()->json(['message' => 'Kode verifikasi baru telah dikirim.']);
     }
 
     public function verifyEmail(Request $request)

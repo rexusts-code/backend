@@ -51,6 +51,11 @@ class BookingController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
+        // Check availability
+        if ($this->isSlotOccupied($data['barber_id'], $data['booking_date'], $data['booking_time'])) {
+            return response()->json(['message' => 'Slot waktu ini sudah dipesan. Silakan pilih waktu lain.'], 422);
+        }
+
         $service = Service::findOrFail($data['service_id']);
         $total = (float) $service->price;
 
@@ -77,6 +82,25 @@ class BookingController extends Controller
 
         return Booking::with(['barber', 'service', 'payment'])->findOrFail($booking->id);
     }
+
+    public function occupiedSlots(Request $request)
+    {
+        $request->validate([
+            'barber_id' => ['required', 'integer', 'exists:barbers,id'],
+            'date' => ['required', 'date'],
+        ]);
+
+        $times = Booking::where('barber_id', $request->barber_id)
+            ->where('booking_date', $request->date)
+            ->whereNotIn('status', ['cancelled', 'failed', 'completed'])
+            ->pluck('booking_time')
+            ->map(fn($t) => substr((string)$t, 0, 5))
+            ->values()
+            ->toArray();
+
+        return response()->json($times);
+    }
+
 
     /**
      * Display the specified resource.
@@ -129,6 +153,17 @@ class BookingController extends Controller
         unset($data['date'], $data['time']);
 
         $old = $booking->status;
+        
+        // Check availability if date/time changes
+        if (array_key_exists('booking_date', $data) || array_key_exists('booking_time', $data)) {
+            $checkDate = $data['booking_date'] ?? $booking->booking_date->format('Y-m-d');
+            $checkTime = $data['booking_time'] ?? $booking->booking_time;
+            
+            if ($this->isSlotOccupied($booking->barber_id, $checkDate, $checkTime, $booking->id)) {
+                return response()->json(['message' => 'Slot waktu baru sudah dipesan.'], 422);
+            }
+        }
+
         $booking->fill($data)->save();
 
         if (array_key_exists('status', $data)) {
@@ -230,5 +265,20 @@ class BookingController extends Controller
             ->whereIn('status', ['completed', 'cancelled'])
             ->orderByDesc('id')
             ->get();
+    }
+
+    private function isSlotOccupied(int $barberId, string $date, string $time, ?int $excludeBookingId = null): bool
+    {
+        $q = Booking::where('barber_id', $barberId)
+            ->where('booking_date', $date)
+            // Use LIKE for time to match HH:MM regardless of HH:MM:SS in DB
+            ->where('booking_time', 'like', $time . '%')
+            ->whereNotIn('status', ['cancelled', 'failed', 'completed']);
+
+        if ($excludeBookingId) {
+            $q->where('id', '!=', $excludeBookingId);
+        }
+
+        return $q->exists();
     }
 }

@@ -1,4 +1,0 @@
-0000000000000000000000000000000000000000 00bd4e542f1a6634a796253f6a2502c8c9ea2a56 rexusts-code <rexusts@gmail.com> 1776864065 +0700	commit (initial): Initial commit - Backend STMIK Barber Shop Ready for Railway
-00bd4e542f1a6634a796253f6a2502c8c9ea2a56 00bd4e542f1a6634a796253f6a2502c8c9ea2a56 rexusts-code <rexusts@gmail.com> 1776864065 +0700	Branch: renamed refs/heads/master to refs/heads/main
-00bd4e542f1a6634a796253f6a2502c8c9ea2a56 8392f0c08838c7ea37640f08f603c7bb47f9aca7 rexusts-code <rexusts@gmail.com> 1776864335 +0700	commit: Fix: Downgrade dependencies for PHP 8.2 compatibility
-8392f0c08838c7ea37640f08f603c7bb47f9aca7 c7a41a2a339186c9859c0e05dfcb7bea8604cee7 rexusts-code <rexusts@gmail.com> 1776878535 +0700	commit: Update migration with default admin

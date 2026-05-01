@@ -60,7 +60,11 @@ class VoucherController extends Controller
             return response()->json(['message' => 'Tidak terotentikasi.'], 401);
         }
 
-        $voucher = Voucher::where('code', $code)->where('is_active', true)->firstOrFail();
+        $voucher = Voucher::where('code', $code)->where('is_active', true)->first();
+        if (!$voucher) {
+            return response()->json(['message' => 'Voucher tidak ditemukan atau sudah tidak aktif.'], 404);
+        }
+
         $user->vouchers()->syncWithoutDetaching([$voucher->id => ['claimed_at' => now()]]);
 
         return response()->json(['message' => 'Claimed']);
@@ -79,7 +83,10 @@ class VoucherController extends Controller
             return response()->json(['message' => 'Akses ditolak.'], 403);
         }
 
-        $voucher = Voucher::where('code', $code)->where('is_active', true)->firstOrFail();
+        $voucher = Voucher::where('code', $code)->where('is_active', true)->first();
+        if (!$voucher) {
+            return response()->json(['message' => 'Voucher tidak ditemukan atau sudah tidak aktif.'], 404);
+        }
         $discount = $this->calculateDiscount($voucher, (float) $booking->total_price);
 
         $booking->discount = $discount;

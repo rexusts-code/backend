@@ -9,8 +9,9 @@ class AdminPaymentController extends Controller
 {
     public function index()
     {
-        return Payment::with('booking.service')->orderByDesc('id')->get();
+        return Payment::with(['booking.service', 'booking.user'])->orderByDesc('id')->get();
     }
+
 
     public function confirm(string $id)
     {
